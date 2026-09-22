@@ -5,6 +5,7 @@ para dar continuidad visual entre proyectos del portfolio.
 """
 
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -143,6 +144,8 @@ def build_dashboard(
     )
     tiles_html = _kpi_tiles_html(ticker, omega, alpha, beta, hist_vol, garch_vol, market_iv)
 
+    run_timestamp = datetime.now().strftime("%d/%m/%Y %H:%M")
+
     page = f"""<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -216,7 +219,7 @@ def build_dashboard(
   <div class="hero-inner">
     <h1>GARCH Volatility Forecasting</h1>
     <p>La volatilidad de {ticker} medida de tres formas distintas: histórica, pronosticada (GARCH, estimado por máxima verosimilitud) e implícita de mercado.</p>
-    <div class="meta">Datos en vivo vía yfinance · IV de mercado reutilizada del Proyecto 6</div>
+    <div class="meta">Datos en vivo vía yfinance · IV de mercado reutilizada del Proyecto 6 · Última ejecución: {run_timestamp}</div>
   </div>
 </div>
 
