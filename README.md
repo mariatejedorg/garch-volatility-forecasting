@@ -7,6 +7,7 @@
 ![SciPy](https://img.shields.io/badge/SciPy-MLE%20optimizer-8CAAE6?logo=scipy&logoColor=white)
 ![Plotly](https://img.shields.io/badge/Plotly-dashboard-3F4F75?logo=plotly&logoColor=white)
 ![yfinance](https://img.shields.io/badge/yfinance-market%20data-blueviolet)
+![tests](https://github.com/mariatejedorg/garch-volatility-forecasting/actions/workflows/tests.yml/badge.svg)
 
 ---
 
@@ -61,6 +62,15 @@ On completion, the console prints the fitted GARCH parameters and the three-way 
 
 ### A note on SSL certificates
 Same mechanism as in the earlier projects: if `yfinance` fails with `CERTIFICATE_VERIFY_FAILED` (typical with antivirus software that inspects HTTPS traffic, e.g. Norton), `src/data.py` automatically uses a local certificate bundle at `.certs/cacert.pem` if present.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+They check the variance recursion by hand, the likelihood against the plain Gaussian one in the constant-variance case, that the fit recovers the parameters of a long simulated series and reaches a likelihood at least as high as the true parameters, and that the forecast converges geometrically to the long-run variance. The market implied-volatility lookup is tested on a synthetic option chain. The tests run offline on synthetic data: they never download anything and never write into `outputs/` or `data/`.
 
 ## The model: GARCH(1,1)
 
