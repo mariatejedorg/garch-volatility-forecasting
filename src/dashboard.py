@@ -85,7 +85,7 @@ def _clustering_figure(returns: pd.Series, sigma2: np.ndarray) -> go.Figure:
 
 
 def _comparison_figure(hist_vol: float, garch_vol: float, market_iv: float) -> go.Figure:
-    labels = ["Histórica (rolling 30d)", "GARCH (pronóstico)", "Implícita (mercado)"]
+    labels = ["Histórica (21 sesiones)", "GARCH (pronóstico)", "Implícita (mercado)"]
     values = [hist_vol * 100, garch_vol * 100, market_iv * 100]
 
     fig = go.Figure()
@@ -118,8 +118,8 @@ def _kpi_tiles_html(ticker: str, omega: float, alpha: float, beta: float,
     tiles = [
         _stat_tile("Activo", ticker, "GARCH(1,1) por máxima verosimilitud"),
         _stat_tile("Persistencia (alpha+beta)", f"{alpha + beta:.3f}", f"alpha={alpha:.3f}, beta={beta:.3f}"),
-        _stat_tile("Vol. histórica (30d)", f"{hist_vol * 100:.1f}%", "rolling, anualizada"),
-        _stat_tile("Vol. GARCH pronosticada", f"{garch_vol * 100:.1f}%", "horizonte del pronóstico"),
+        _stat_tile("Vol. histórica (21 sesiones)", f"{hist_vol * 100:.1f}%", "últimas 21 sesiones, anualizada"),
+        _stat_tile("Vol. GARCH pronosticada", f"{garch_vol * 100:.1f}%", "30 días naturales = 21 sesiones"),
         _stat_tile("Vol. implícita (mercado)", f"{market_iv * 100:.1f}%", "IV ATM, Proyecto 6"),
     ]
     return '<div class="tiles">' + "".join(tiles) + "</div>"

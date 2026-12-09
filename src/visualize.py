@@ -43,7 +43,7 @@ def plot_volatility_comparison(hist_vol: float, garch_vol: float, market_iv: flo
     implícita de mercado (Proyecto 6)."""
     fig, ax = plt.subplots(figsize=(9, 5))
 
-    labels = ["Histórica\n(rolling 30d)", "GARCH\n(pronóstico)", "Implícita\n(mercado)"]
+    labels = ["Histórica\n(21 sesiones)", "GARCH\n(pronóstico)", "Implícita\n(mercado)"]
     values = [hist_vol * 100, garch_vol * 100, market_iv * 100]
     colors = ["tab:gray", "tab:blue", "tab:orange"]
 

@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from config.garch import FORECAST_HORIZON_DAYS, TICKER, TRADING_DAYS_PER_YEAR
+from config.garch import FORECAST_HORIZON_DAYS, FORECAST_HORIZON_SESSIONS, TICKER, TRADING_DAYS_PER_YEAR
 
 from dashboard import build_dashboard
 from data import get_returns, save_snapshot, get_prices
@@ -35,11 +35,15 @@ def main() -> None:
     print(f"omega = {omega:.3e} | alpha = {alpha:.4f} | beta = {beta:.4f}")
     print(f"Persistencia (alpha+beta): {alpha + beta:.4f} (< 1 => proceso estacionario)")
 
-    hist_vol = float(returns.tail(30).std() * np.sqrt(TRADING_DAYS_PER_YEAR))
-    garch_vol = forecast_annualized_volatility(returns, omega, alpha, beta, FORECAST_HORIZON_DAYS)
+    # El GARCH avanza por sesiones: 30 días naturales (el vencimiento de la IV) son 21 sesiones.
+    hist_vol = float(returns.tail(FORECAST_HORIZON_SESSIONS).std() * np.sqrt(TRADING_DAYS_PER_YEAR))
+    garch_vol = forecast_annualized_volatility(returns, omega, alpha, beta, FORECAST_HORIZON_SESSIONS)
 
-    print(f"\n=== Comparación de volatilidades (horizonte {FORECAST_HORIZON_DAYS} días) ===")
-    print(f"Histórica (rolling 30d, anualizada): {hist_vol:.2%}")
+    print(
+        f"\n=== Comparación de volatilidades (horizonte {FORECAST_HORIZON_DAYS} días naturales"
+        f" = {FORECAST_HORIZON_SESSIONS} sesiones) ==="
+    )
+    print(f"Histórica ({FORECAST_HORIZON_SESSIONS} sesiones, anualizada): {hist_vol:.2%}")
     print(f"GARCH pronosticada (anualizada): {garch_vol:.2%}")
 
     try:

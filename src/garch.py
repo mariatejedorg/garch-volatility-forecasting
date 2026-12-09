@@ -24,7 +24,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config.garch import (
     ALPHA_INIT,
     BETA_INIT,
-    OMEGA_INIT,
     STATIONARITY_MAX,
     TRADING_DAYS_PER_YEAR,
 )
@@ -96,31 +95,45 @@ def fit_garch(returns: pd.Series) -> tuple[float, float, float]:
     varios puntos de partida (rejilla de (alpha0, beta0) candidatos) y se
     queda con el resultado de MENOR -log L (mayor verosimilitud) entre
     todos los que convergen -- una forma simple de optimización multi-arranque.
+
+    Detalle numérico importante #3 (arranques con la varianza de los datos, diciembre de
+    2026): los arranques de la rejilla original fijaban omega0 = 1e-6, que con alpha0 + beta0
+    = 0.98 implica una varianza a largo plazo de 0.5 %^2 frente a los ~3 %^2 de AAPL. Lejos de
+    los datos, SLSQP caía en la mitad de los casos en el óptimo local de beta = 0, aunque su
+    verosimilitud es peor: bastaba con que cambiara el último precio unas décimas. Ahora cada
+    arranque fija omega0 para que la varianza a largo plazo coincida con la de la muestra
+    (omega0 = var * (1 - alpha0 - beta0), "variance targeting"), la rejilla cubre más
+    persistencias, y se elige la mejor solución factible aunque SLSQP no la marque como
+    convergida (a veces termina con "Positive directional derivative" en el óptimo).
     """
     mu = returns.mean()
     eps_pct = ((returns - mu) * 100).to_numpy()  # reescalado: ver nota #1 arriba
 
-    omega0_pct = OMEGA_INIT * 10_000
-    candidate_starts = [
-        (omega0_pct, ALPHA_INIT, BETA_INIT),
-        (omega0_pct, 0.05, 0.90),
-        (omega0_pct, 0.15, 0.75),
-        (omega0_pct, 0.05, 0.50),
-        (omega0_pct * 10, 0.20, 0.30),
+    sample_variance = float(eps_pct.var())
+    start_grid = [
+        (ALPHA_INIT, BETA_INIT), (0.03, 0.95), (0.05, 0.90), (0.10, 0.85),
+        (0.15, 0.75), (0.05, 0.50), (0.20, 0.30), (0.30, 0.00),
     ]
+    candidate_starts = [(sample_variance * (1 - a0 - b0), a0, b0) for a0, b0 in start_grid]
     bounds = [(1e-8, None), (0.0, 1.0), (0.0, 1.0)]
     constraints = [{"type": "ineq", "fun": lambda p: STATIONARITY_MAX - (p[1] + p[2])}]
 
-    best_result = None
+    best_params, best_value = None, np.inf
     for start in candidate_starts:
         result = minimize(
             neg_log_likelihood, np.array(start), args=(eps_pct,),
             method="SLSQP", bounds=bounds, constraints=constraints,
+            options={"ftol": 1e-10, "maxiter": 500},
         )
-        if result.success and (best_result is None or result.fun < best_result.fun):
-            best_result = result
+        omega_try, alpha_try, beta_try = result.x
+        feasible = omega_try > 0 and alpha_try >= 0 and beta_try >= 0 and alpha_try + beta_try <= STATIONARITY_MAX + 1e-9
+        value = neg_log_likelihood(result.x, eps_pct) if feasible else np.inf
+        if np.isfinite(value) and value < best_value:
+            best_params, best_value = result.x, value
 
-    omega_pct, alpha, beta = best_result.x
+    if best_params is None:
+        raise RuntimeError("Ningún arranque del ajuste GARCH llegó a una solución válida.")
+    omega_pct, alpha, beta = best_params
     return float(omega_pct / 10_000), float(alpha), float(beta)
 
 

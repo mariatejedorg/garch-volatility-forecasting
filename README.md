@@ -89,31 +89,36 @@ log L = -0.5 * sum_t [ log(2*pi) + log(sigma_t^2) + eps_t^2 / sigma_t^2 ]
 
 **Two numerical issues found and fixed while building this** (see `src/garch.py` docstrings for the full detail, and both are worth being able to explain in an interview):
 1. **Parameter scaling**: with daily returns in decimal form, `omega` comes out around `1e-6` while `alpha`/`beta` are `O(0.1-1)` — three parameters on wildly different scales badly condition SLSQP's numerical gradient, and the optimizer can report "success" without moving from its starting point. Fixed by optimizing on **percent-scale** returns (`x100`), the same convention used by the `arch` Python library, and rescaling `omega` back afterward.
-2. **Local optima**: the GARCH likelihood surface has more than one local optimum. Fitting on real AAPL data, most starting points converged to a low-persistence solution (`beta≈0.005`) that turned out to have a *worse* likelihood than a high-persistence solution (`beta≈0.88`) found from a different starting point — the kind of financially unrealistic result that would go unnoticed without checking. Fixed with a simple multi-start procedure: try several starting points, keep the one with the highest likelihood.
+2. **Local optima**: the GARCH likelihood surface has more than one local optimum. Fitting on real AAPL data, most starting points converged to a low-persistence solution (`beta≈0.005`) that turned out to have a *worse* likelihood than a high-persistence solution (`beta≈0.88`) found from a different starting point — the kind of financially unrealistic result that would go unnoticed without checking. Fixed with a multi-start procedure: try several starting points, keep the one with the highest likelihood. The first version of that procedure was not enough (see the correction below): every start now sets `omega` so that the long-run variance matches the sample variance (variance targeting).
 
-**Forecasting**: iterating the recursion forward without new observations, substituting `E[eps_(t+h)^2] = sigma_(t+h)^2` for `h>1`, the forecast converges to the unconditional variance `omega / (1 - alpha - beta)` as the horizon grows — annualized, this is directly comparable to the implied volatility.
+**Forecasting**: iterating the recursion forward without new observations, substituting `E[eps_(t+h)^2] = sigma_(t+h)^2` for `h>1`, the forecast converges to the unconditional variance `omega / (1 - alpha - beta)` as the horizon grows — annualized, this is directly comparable to the implied volatility. The model steps in trading sessions, so the 30-calendar-day horizon of the option it is compared with is 21 sessions.
+
+## Correction (December 2026)
+
+- **The forecast horizon was in the wrong unit.** The implied volatility is taken at the expiry closest to 30 calendar days, but the GARCH forecast iterated 30 steps of one trading session each, about 43 calendar days, and the historical figure used the last 30 sessions too. Both now use 21 sessions (30 × 252 / 365), so the three numbers cover the same month. On today's data, the GARCH forecast moves from 24.86% to 24.43% (a longer horizon is closer to the long-run 26.3%) and the historical volatility from 24.68% to 17.16%, because the last 30 sessions still contained a volatile stretch that the last 21 do not.
+- **The multi-start fit could still end in the wrong optimum.** Its starting points used `omega = 1e-6`, which with `alpha + beta = 0.98` implies a long-run variance almost six times below AAPL's. Run twice on 9 December 2026, minutes apart, the fit gave persistence 0.92 once and 0.28 (`beta = 0`, worse likelihood) the other, and moving the last price by a few tenths of a percent flipped it in 21 of 41 trials. With variance-targeted starts it stays at 0.915 in all of them. Two tests reproduce the failure on a synthetic series. Project 20, which refits this model in rolling windows, was rerun.
 
 ## Results
 
-_(live data — ticker AAPL, same as Project 6, so the implied-vol comparison is on the same underlying)_
+_(live data on 9 December 2026, during US market hours so the option quotes are current — ticker AAPL, same as Project 6, so the implied-vol comparison is on the same underlying)_
 
 | | Value |
 |---|---|
 | Underlying | AAPL |
-| Historical window used for fitting | 3 years (752 daily returns) |
-| Fitted omega | 1.561e-05 |
-| Fitted alpha | 0.0664 |
-| Fitted beta | 0.8768 |
-| Persistence (alpha + beta) | 0.9431 |
-| Historical volatility (rolling 30d, annualized) | 31.75% |
-| GARCH forecasted volatility (30-day horizon, annualized) | 26.97% |
-| Market implied volatility (ATM, nearest expiration) | 25.97% |
+| Historical window used for fitting | 3 years (751 daily returns) |
+| Fitted omega | 2.316e-05 |
+| Fitted alpha | 0.0713 |
+| Fitted beta | 0.8441 |
+| Persistence (alpha + beta) | 0.9154 |
+| Historical volatility (last 21 sessions, annualized) | 17.16% |
+| GARCH forecasted volatility (30 calendar days = 21 sessions, annualized) | 24.43% |
+| Market implied volatility (ATM, expiry 8 January 2027) | 21.49% |
 
 ## Key findings
 
-- **High persistence (0.94) is the expected stylized fact, and it's visible directly in the clustering chart**: a single large shock (the return spike around early 2025) widens the `±sigma_t` band for weeks afterward before it decays back — this is exactly what `alpha+beta` close to 1 means mechanically: today's variance depends heavily on yesterday's, so a shock's effect persists rather than vanishing immediately.
-- **The three volatility estimates land close together but in the expected order for this snapshot**: historical (31.75%) > GARCH forecast (26.97%) > implied (25.97%). The historical figure sits highest here because the trailing 30 days happen to include the volatile stretch visible in the clustering chart, while GARCH — knowing that high volatility tends to *mean-revert* — correctly forecasts something lower than the recent realized figure, landing close to the market's own implied volatility.
-- **Implied vol usually carries a volatility risk premium over GARCH's real-world forecast** (options tend to be priced slightly "expensive" relative to subsequently realized volatility, compensating sellers for tail risk) — in this particular snapshot the gap is small and even slightly inverted, a reminder that the premium is a statistical tendency observed on average across many periods, not a guarantee in any single one.
+- **High persistence (0.92) is the expected stylized fact, and it's visible directly in the clustering chart**: a single large shock (the return spike of April 2025) widens the `±sigma_t` band for weeks afterward before it decays back — this is exactly what `alpha+beta` close to 1 means mechanically: today's variance depends heavily on yesterday's, so a shock's effect persists rather than vanishing immediately.
+- **The three estimates disagree, and the order says something**: GARCH forecast (24.43%) > implied (21.49%) > historical (17.16%). The last month has been calm, so the trailing realized volatility is low; GARCH, knowing that volatility *mean-reverts*, forecasts a move back toward its long-run level (26.3%); the market sits in between. With persistence 0.92 the pull toward the long-run level is fast, so over one month GARCH stays well above what has just been realized.
+- **Implied vol usually carries a volatility risk premium over a real-world forecast** (options tend to be priced slightly "expensive" relative to subsequently realized volatility, compensating sellers for tail risk). In this snapshot the GARCH forecast is about 3 points *above* the implied volatility, a reminder that the premium is a statistical tendency across many periods, and that a GARCH forecast fitted on three years that include April 2025 carries that episode in its long-run level.
 
 ## Concepts to be able to explain in an interview
 

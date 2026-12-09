@@ -3,9 +3,10 @@
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.optimize import minimize
 from scipy.stats import norm
 
-from config.garch import STATIONARITY_MAX, TRADING_DAYS_PER_YEAR
+from config.garch import FORECAST_HORIZON_DAYS, FORECAST_HORIZON_SESSIONS, STATIONARITY_MAX, TRADING_DAYS_PER_YEAR
 from garch import (
     conditional_variance,
     fit_garch,
@@ -168,3 +169,51 @@ def test_over_a_very_long_horizon_the_forecast_is_the_long_run_volatility(long_s
     annualized = forecast_annualized_volatility(long_sample, OMEGA, ALPHA, BETA, horizon_days=20_000)
 
     assert annualized == pytest.approx(np.sqrt(UNCONDITIONAL * TRADING_DAYS_PER_YEAR), rel=1e-2)
+
+
+def _shocked_garch_path(seed: int, n: int = 750) -> pd.Series:
+    """GARCH(1,1) sintético con escala de AAPL y un shock del 14% (como el de abril de 2025)."""
+    rng = np.random.default_rng(seed)
+    omega, alpha, beta = 1.5e-5, 0.07, 0.86
+    eps, sigma2 = np.empty(n), omega / (1 - alpha - beta)
+    for t in range(n):
+        eps[t] = 0.14 if t == 330 else np.sqrt(sigma2) * rng.standard_normal()
+        sigma2 = omega + alpha * eps[t] ** 2 + beta * sigma2
+    return pd.Series(eps + 0.0008)
+
+
+def test_the_fit_does_not_stop_at_the_low_persistence_local_optimum():
+    """H10: con esta serie, la rejilla anterior (omega0 = 1e-6) acababa en beta = 0, con una
+    verosimilitud peor. Arrancando con la varianza de los datos se llega al óptimo bueno."""
+    returns = _shocked_garch_path(seed=4)
+    eps_pct = ((returns - returns.mean()) * 100).to_numpy()
+
+    omega, alpha, beta = fit_garch(returns)
+
+    assert beta > 0.9
+    best_without_beta = minimize(
+        neg_log_likelihood, np.array([2.0, 0.3, 0.0]), args=(eps_pct,),
+        method="L-BFGS-B", bounds=[(1e-8, None), (0.0, 1.0), (0.0, 0.0)],
+    )
+    assert neg_log_likelihood(np.array([omega * 10_000, alpha, beta]), eps_pct) < best_without_beta.fun
+
+
+def test_a_tiny_change_in_the_last_return_does_not_flip_the_fit():
+    """H10: con datos de mercado, mover unas décimas el último precio hacía saltar el ajuste de
+    persistencia 0.92 a 0.28. Ahora el resultado es estable."""
+    returns = _shocked_garch_path(seed=4)
+    persistences = []
+    for change in np.linspace(-0.003, 0.003, 7):
+        shifted = returns.copy()
+        shifted.iloc[-1] += change
+        _, alpha, beta = fit_garch(shifted)
+        persistences.append(alpha + beta)
+
+    assert max(persistences) - min(persistences) < 0.01
+
+
+def test_the_forecast_horizon_covers_the_same_calendar_month_as_the_option_expiry():
+    """O1: la IV se toma a 30 días naturales y el GARCH avanza por sesiones: 21, no 30."""
+    assert FORECAST_HORIZON_DAYS == 30
+    assert FORECAST_HORIZON_SESSIONS == 21
+    assert FORECAST_HORIZON_SESSIONS / TRADING_DAYS_PER_YEAR == pytest.approx(FORECAST_HORIZON_DAYS / 365, abs=0.5 / 252)
