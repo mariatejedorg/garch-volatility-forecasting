@@ -11,11 +11,23 @@ jobs:
       fail-fast: false
       matrix:
         python: ["3.11", "3.13"]
+    defaults:
+      run:
+        working-directory: proyecto-8-garch-volatilidad
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      # Reuses sibling projects by file path (../<project>/src): market_iv.py loads Black-Scholes, data and implied vol (project 6).
+      # CI rebuilds that layout side by side; without them those test modules skip.
+      - uses: actions/checkout@v5
+        with:
+          path: proyecto-8-garch-volatilidad
+      - uses: actions/checkout@v5
+        with:
+          repository: mariatejedorg/options-pricing-implied-volatility-surface
+          path: proyecto-6-opciones-volatilidad-implicita
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
           cache: pip
+          cache-dependency-path: proyecto-8-garch-volatilidad/requirements*.txt
       - run: python -m pip install -r requirements.txt -r requirements-dev.txt
       - run: python -m pytest
